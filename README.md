@@ -1,111 +1,84 @@
-# Proxmox VE As-Built Report
+# Infrastructure As-Built Reports
 
-PowerShell-based, read-only infrastructure documentation for **Proxmox VE standalone hosts and clusters**. The script queries the Proxmox REST API and generates an As-Built report using [PScribo](https://github.com/iainbrighton/PScribo).
+A collection of PowerShell scripts for generating **read-only As-Built documentation** of virtualization infrastructure. These reports capture configuration, inventory, and optional health findings to support handover, assessment, and ongoing operations.
 
-**Script:** `ProxmoxAsBuiltReport.ps1`  
-**Script version:** 1.0.3  
-**Declared compatibility:** Proxmox VE 7.x, 8.x, and 9.x; Windows PowerShell 5.1 and PowerShell 7.x
+## Available reports
 
-> Compatibility is stated in the script header; validate against your environment before production use.
+| Platform | Script | Version | What it covers |
+| --- | --- | --- | --- |
+| **Proxmox VE** | [`ProxmoxAsBuiltReport.ps1`](Proxmox/ProxmoxAsBuiltReport.ps1) | 1.0.3 | Clusters, nodes, storage, Ceph, HA, backups, networking, access controls, VMs, and LXC containers |
+| **HPE Morpheus VM Essentials** | [`VMEssentialsAsBuiltReport.ps1`](VMEssentials/VMEssentialsAsBuiltReport.ps1) | 1.0.1 | Manager health, licensing, clouds, clusters, hosts, datastores, networking, VMs, backups, policies, and alarms |
 
-## What it documents
+Both scripts support optional **health checks**, configurable reporting detail, and **HTML, Word, or text** output through the PScribo PowerShell module.
 
-- Cluster membership, quorum, Corosync links, and datacenter settings
-- Node hardware, versions, networking, storage, services, certificates, and updates
-- Storage definitions, utilization, ZFS, LVM, and Ceph configuration and health
-- High availability, replication, scheduled backups, and backup coverage
-- Resource pools, SDN, datacenter firewall, and access controls
-- QEMU virtual machines and LXC containers, including disks, NICs, snapshots, and available guest data
-- Optional health findings with severity and recommendations
+> **Repository layout:** The links above assume the scripts have been moved into `Proxmox/` and `VMEssentials/` folders. If they remain in the repository root, update the links to point to the root-level filenames.
 
-## Prerequisites
+## Requirements
 
-- Network access to the Proxmox VE API over HTTPS (default **TCP 8006**)
-- Windows PowerShell 5.1 or PowerShell 7.x
-- **PScribo** PowerShell module (the script attempts to install it for the current user if missing; PowerShell Gallery access may be required)
-- A Proxmox account or API token with read permissions. The `PVEAuditor` role at `/` is sufficient for most sections
+- Windows PowerShell **5.1** or PowerShell **7.x**
+- [PScribo](https://github.com/iainbrighton/PScribo), automatically installed for the current user if missing (requires module repository access)
+- Network access to the relevant management API
+- A read-only account or API token with sufficient access to the environment being documented
 
-Some API data requires additional permissions: pending updates may require `Sys.Modify` on `/nodes`; guest agent data requires `VM.Monitor` on PVE 8 or `VM.GuestAgent.Audit` on PVE 9. Inaccessible sections may be omitted; use `-Verbose` to investigate.
+| Platform | API endpoint | Default port |
+| --- | --- | --- |
+| Proxmox VE | Proxmox host or cluster node | HTTPS **8006** |
+| HPE VM Essentials | VM Essentials Manager | HTTPS **443** |
 
 ## Quick start
 
-Download `ProxmoxAsBuiltReport.ps1`, open PowerShell in the download directory, and run:
+Download the relevant `.ps1` script, open PowerShell in its directory, and run one of the following examples.
 
-```powershell
-# Interactive credential prompt
-.\ProxmoxAsBuiltReport.ps1 -Target pve01.example.local -Credential (Get-Credential) -EnableHealthCheck
-```
-
-For a two-factor-authentication-enabled account, use a Proxmox API token:
-
-```powershell
-$tokenSecret = Read-Host 'API token secret'
-.\ProxmoxAsBuiltReport.ps1 -Target pve01.example.local `
-    -ApiTokenId 'auditor@pve!asbuilt' `
-    -ApiTokenSecret $tokenSecret `
-    -Format Html,Word `
-    -EnableHealthCheck `
-    -Timestamp
-```
-
-**Security:** The `-ApiTokenSecret` and `-Password` parameters accept plain-text strings. Don't hardcode secrets, include them in shared scripts, or commit them to GitHub. Prefer a minimally privileged, dedicated API token. The script skips TLS certificate validation by default; use `-StrictCertificateCheck` with a trusted certificate to validate the server identity.
-
-## Report formats and output
-
-| Setting | Behavior |
-| --- | --- |
-| `-Format Html,Word,Text` | Select one or more output formats; default is `Html,Word` |
-| `-OutputFolderPath` | Default `C:\temp` on Windows or `~/AsBuiltReport` on Linux/macOS |
-| `-CompanyName` | Adds a company name to the report cover |
-| `-Timestamp` | Adds a timestamp to output filenames |
-| `-ExportJson` | Also writes collected API data to JSON |
-| `-EnableHealthCheck` | Adds automated findings and highlighted report cells |
-| `-Verbose` | Displays additional detail for failed or inaccessible API requests |
-
-Example with an explicit output location:
+### Proxmox VE
 
 ```powershell
 .\ProxmoxAsBuiltReport.ps1 -Target pve01.example.local `
     -Credential (Get-Credential) `
-    -Format Html,Word,Text `
-    -OutputFolderPath 'C:\Reports\Proxmox' `
-    -CompanyName 'Example Organization' `
-    -EnableHealthCheck -ExportJson -Timestamp
-```
-
-## Customize the report
-
-Generate the default JSON configuration and edit it before running a report:
-
-```powershell
-.\ProxmoxAsBuiltReport.ps1 -GenerateConfig -ReportConfigFilePath 'C:\temp\Proxmox.json'
-
-.\ProxmoxAsBuiltReport.ps1 -Target pve01.example.local `
-    -Credential (Get-Credential) `
-    -ReportConfigFilePath 'C:\temp\Proxmox.json' `
     -EnableHealthCheck
 ```
 
-The JSON file controls per-section **InfoLevel** (`0` disabled through `5` comprehensive), node filters, report options, health-check categories, and thresholds. Default health thresholds include storage warnings at **75%**, critical storage at **90%**, memory warnings at **90%**, snapshot age over **7 days**, and certificate expiry within **30 days**.
+### HPE VM Essentials
 
-## Permissions and operational notes
+```powershell
+.\VMEssentialsAsBuiltReport.ps1 -Target vme01.example.local `
+    -Credential (Get-Credential) `
+    -EnableHealthCheck
+```
 
-- Data collection uses HTTP GET requests against the Proxmox API; the script does not modify Proxmox configuration
-- Report completeness depends on account permissions, API availability, and enabled features
-- Health findings are informational and should be reviewed before making changes
-- Generated reports and optional JSON exports can contain internal hostnames, IP addresses, user information, network settings, and infrastructure details. Store and share them securely
-- The script may install PScribo locally if it is missing
+Both scripts default to **HTML and Word** reports. On Windows, output defaults to `C:\temp`. Override it with `-OutputFolderPath`, or select formats with `-Format Html,Word,Text`.
 
-## Troubleshooting
+## Common capabilities
 
-| Symptom | Next step |
-| --- | --- |
-| Authentication fails | Confirm username realm (`@pam` or `@pve`) and token permissions |
-| Two-factor authentication prevents password login | Use `-ApiTokenId` and `-ApiTokenSecret` |
-| Some report sections are empty | Rerun with `-Verbose` and review API permissions |
-| HTTPS certificate error with strict checking | Install a trusted certificate on the Proxmox endpoint |
-| PScribo installation fails | Run `Install-Module PScribo -Scope CurrentUser` with suitable repository access |
+- **Read-only inventory collection:** Queries management APIs without intentionally changing infrastructure configuration
+- **Adjustable detail:** Section-specific InfoLevel settings from `0` (disabled) to `5` (comprehensive)
+- **Health analysis:** Add `-EnableHealthCheck` for findings, severity, and recommendations
+- **Configuration files:** Use `-GenerateConfig` to create an editable JSON configuration
+- **Optional JSON export:** Add `-ExportJson` to save collected API data for offline analysis
+- **Report naming:** Add `-CompanyName` and `-Timestamp` as needed
+
+For platform-specific authentication, API privileges, health thresholds, and troubleshooting, see the README within each platform folder.
+
+## Security and usage notes
+
+- **Review generated reports before sharing.** They can include hostnames, IP addresses, user information, and infrastructure configuration
+- Use least-privileged API accounts or tokens; don't commit passwords, tokens, or customer-specific secrets
+- Both scripts disable TLS certificate verification by default; use trusted certificates and `-StrictCertificateCheck` when possible
+- API permissions and product versions affect which sections can be collected; use `-Verbose` to investigate omissions
+- Health findings are decision-support information, not automatic remediation
+
+## Repository structure
+
+```text
+As-Built/
+├── README.md
+├── Proxmox/
+│   ├── ProxmoxAsBuiltReport.ps1
+│   └── README.md
+└── VMEssentials/
+    ├── VMEssentialsAsBuiltReport.ps1
+    └── README.md
+```
 
 ## Disclaimer
 
-Provided as-is for infrastructure documentation and assessment. Test in a nonproduction environment and review generated findings before taking administrative action. No warranty or support commitment is implied.
+Scripts are provided as-is for documentation and assessment. Validate them in a test environment and review findings before taking administrative action. No warranty or support commitment is implied.
